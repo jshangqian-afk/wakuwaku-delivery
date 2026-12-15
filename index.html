@@ -219,8 +219,20 @@ h3 { font-size: 18px; margin: 16px 0 10px; color: #555; }
 <div id="toast" class="toast"></div>
 
 <script>
+// === テストモード（URL末尾に ?test=1 を付けたときだけ） ===
+// スプレッドシート・Googleドライブへ一切送らない。PDFの見た目とサイズの確認用。
+const TEST_MODE = new URLSearchParams(location.search).get('test') === '1';
+
 // === GAS連携URL（後から差し替え） ===
-const GAS_URL = "https://script.google.com/macros/s/AKfycbx057PxsJL74BsNXhzhJEGxgxEqnsVcB486xKvp195awzSE6499VKQMP7mB-p6BTiPN/exec";
+const GAS_URL = TEST_MODE ? "" : "https://script.google.com/macros/s/AKfycbx057PxsJL74BsNXhzhJEGxgxEqnsVcB486xKvp195awzSE6499VKQMP7mB-p6BTiPN/exec";
+if (TEST_MODE) {
+  document.addEventListener('DOMContentLoaded', () => {
+    const b = document.createElement('div');
+    b.textContent = 'テストモード：スプレッドシート・ドライブには記録しません';
+    b.style.cssText = 'position:sticky;top:0;z-index:9999;background:#fff3cd;color:#664d03;text-align:center;padding:8px;font-weight:bold;font-size:15px';
+    document.body.prepend(b);
+  });
+}
 
 // === データ管理 ===
 const DEFAULT_STORES = [
@@ -465,8 +477,9 @@ async function renderAndDownloadPDF(store, delivery, isReprint, staffName) {
     console.log('html2canvas キャプチャ完了:', canvas.width, 'x', canvas.height);
 
     const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const imgData = canvas.toDataURL('image/png');
+    // PNG全面画像だと1枚14MB前後になるため、JPEG＋PDF圧縮で軽量化（2026-12）
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+    const imgData = canvas.toDataURL('image/jpeg', 0.92);
     // A4サイズに収まるよう縦横比を保って縮小（商品が増えても文言が切れないように）
     const pageW = 210, pageH = 297;
     let imgW = pageW;
@@ -477,7 +490,7 @@ async function renderAndDownloadPDF(store, delivery, isReprint, staffName) {
       imgW = canvas.width * pageH / canvas.height;
       offsetX = (pageW - imgW) / 2;
     }
-    pdf.addImage(imgData, 'PNG', offsetX, 0, imgW, imgH);
+    pdf.addImage(imgData, 'JPEG', offsetX, 0, imgW, imgH);
 
     const fileName = '納品書_' + delivery.storeName + '_' + delivery.date + '.pdf';
     pdf.save(fileName);
@@ -485,7 +498,12 @@ async function renderAndDownloadPDF(store, delivery, isReprint, staffName) {
 
     // base64データを返す（GAS Drive保存用）
     var pdfOutput = pdf.output('datauristring');
-    return pdfOutput.split(',')[1];
+    var pdfBase64Out = pdfOutput.split(',')[1];
+    if (TEST_MODE) {
+      var kb = Math.round(pdfBase64Out.length * 3 / 4 / 1024);
+      setTimeout(() => showToast('テストモード：PDFサイズ 約' + kb + 'KB（記録はしていません）'), 2700);
+    }
+    return pdfBase64Out;
   } catch (e) {
     console.error('PDF生成エラー:', e);
     showToast('PDF生成中にエラーが発生しました');
@@ -586,7 +604,7 @@ async function deleteDelivery(deliveryId) {
   if (!confirm('この履歴を削除しますか？')) return;
 
   // GASへ削除リクエスト送信（text/plainでプリフライト回避）
-  try {
+  if (GAS_URL) try {
     const response = await fetch(GAS_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain' },
