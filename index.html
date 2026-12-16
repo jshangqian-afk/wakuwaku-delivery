@@ -278,16 +278,29 @@ const DEFAULT_PRODUCTS = [
   { id: "p005", name: "匠大辛一本漬け", price: 710 }
 ];
 
+// テストモードでは保存場所を 'test_' 付きのキーに分ける（本番の履歴・マスターには一切触らない）
+function storageKey(key) {
+  return TEST_MODE ? 'test_' + key : key;
+}
 function loadData(key) {
-  const d = localStorage.getItem(key);
+  const d = localStorage.getItem(storageKey(key));
   return d ? JSON.parse(d) : null;
 }
 function saveData(key, data) {
-  localStorage.setItem(key, JSON.stringify(data));
+  localStorage.setItem(storageKey(key), JSON.stringify(data));
 }
 
 // 初回起動時のみ初期データ投入
 function initData() {
+  // テストモード初回：店舗・商品マスターだけ本番から複製（読み取りのみ）。履歴は空から始める
+  if (TEST_MODE) {
+    ['stores', 'products'].forEach(k => {
+      if (!loadData(k)) {
+        const prod = localStorage.getItem(k);
+        if (prod) localStorage.setItem(storageKey(k), prod);
+      }
+    });
+  }
   if (!loadData('stores')) saveData('stores', DEFAULT_STORES);
   if (!loadData('products')) saveData('products', DEFAULT_PRODUCTS);
   if (!loadData('deliveries')) saveData('deliveries', []);
@@ -426,7 +439,7 @@ async function generatePDF() {
   // GAS送信（非同期・エラー無視）
   sendToSheet(delivery, store, pdfBase64);
 
-  showToast('PDFを生成しました');
+  showToast(TEST_MODE ? 'テスト：PDFを生成しました（記録は送っていません）' : 'PDFを生成しました');
 }
 
 async function renderAndDownloadPDF(store, delivery, isReprint, staffName) {
@@ -593,7 +606,7 @@ async function reprintPDF(deliveryId) {
     const store = getStores().find(s => s.id === delivery.storeId) || { name: delivery.storeName, address: '', phone: '' };
     const pdfBase64 = await renderAndDownloadPDF(store, delivery, true);
     sendToSheet(delivery, store, pdfBase64);
-    showToast('PDFを再出力しました');
+    showToast(TEST_MODE ? 'テスト：PDFを再出力しました（記録は送っていません）' : 'PDFを再出力しました');
   } catch (e) {
     console.error('reprintPDF error:', e);
     showToast('PDF再出力中にエラーが発生しました');
