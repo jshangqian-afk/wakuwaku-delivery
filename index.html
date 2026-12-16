@@ -431,6 +431,12 @@ async function generatePDF() {
   const staffName = document.getElementById('create-staff').value;
   const pdfBase64 = await renderAndDownloadPDF(store, delivery, false, staffName);
 
+  // PDF生成に失敗したら、履歴保存もスプレッドシート送信もしない（記録だけ残る食い違いを防ぐ）
+  if (!pdfBase64) {
+    alert('納品書PDFを作成できませんでした。\n履歴・スプレッドシートにも記録していません。\nもう一度「PDFを生成」を押してください。');
+    return;
+  }
+
   // 履歴保存
   const deliveries = getDeliveries();
   deliveries.unshift(delivery);
@@ -605,6 +611,10 @@ async function reprintPDF(deliveryId) {
     if (!delivery) return;
     const store = getStores().find(s => s.id === delivery.storeId) || { name: delivery.storeName, address: '', phone: '' };
     const pdfBase64 = await renderAndDownloadPDF(store, delivery, true);
+    if (!pdfBase64) {
+      alert('PDFを再出力できませんでした。もう一度お試しください。');
+      return;
+    }
     sendToSheet(delivery, store, pdfBase64);
     showToast(TEST_MODE ? 'テスト：PDFを再出力しました（記録は送っていません）' : 'PDFを再出力しました');
   } catch (e) {
